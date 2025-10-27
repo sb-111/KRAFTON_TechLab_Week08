@@ -23,9 +23,8 @@ void UDeviceResources::Create(HWND InWindowHandle)
 	CreateNormalBuffer();
 	CreateDepthBuffer();
 	CreateSceneColorTarget();
-	CreateDirectionalShadowMapResources();  // TODO: 임시 비활성화
+	CreateShadowMapResources();  // TODO: 임시 비활성화
 	CreateCascadedShadowMap();
-	CreatePointLightShadowMap();
 	CreateFactories();
 }
 
@@ -442,12 +441,13 @@ void UDeviceResources::ReleaseCascadedShadowMap()
 	SafeRelease(CascadedShadowMapTexture);
 }
 
-void UDeviceResources::CreatePointLightShadowMap()
+void UDeviceResources::CreatePointLightShadowMapResources()
 {
 	// 최대 포인트 라이트 개수와 큐브맵 해상도 정의
-	const UINT SHADOW_MAP_SIZE = 1024;     // 해상도는 필요에 따라 조절
+	const UINT SHADOW_MAP_SIZE = 1024;    // 해상도는 필요에 따라 조절
+	HRESULT hr;
 
-	// 1. TextureCubeArray 생성
+	// 1. TextureCubeArray 생성 (RTV/SRV용)
 	D3D11_TEXTURE2D_DESC texDesc = {};
 	texDesc.Width = SHADOW_MAP_SIZE;
 	texDesc.Height = SHADOW_MAP_SIZE;
@@ -459,7 +459,7 @@ void UDeviceResources::CreatePointLightShadowMap()
 	texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 	texDesc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE; // 큐브맵 플래그
 
-	HRESULT hr = Device->CreateTexture2D(&texDesc, nullptr, &PointLightShadowMapTexture);
+	hr = Device->CreateTexture2D(&texDesc, nullptr, &PointShadowMapColorTexture);
 	if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowMap TextureCubeArray"); return; }
 
 	// 2. 전체 배열에 대한 Shader Resource View (SRV) 생성
@@ -471,7 +471,7 @@ void UDeviceResources::CreatePointLightShadowMap()
 	srvDesc.TextureCubeArray.First2DArrayFace = 0;
 	srvDesc.TextureCubeArray.NumCubes = NUM_POINT_LIGHT;
 
-	hr = Device->CreateShaderResourceView(PointLightShadowMapTexture, &srvDesc, &PointLightShadowMapSRV);
+	hr = Device->CreateShaderResourceView(PointShadowMapColorTexture, &srvDesc, &PointShadowMapColorSRV);
 	if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowMap SRV"); return; }
 
 	// 3. 각 면에 대한 Render Target View (RTV) 생성
@@ -484,9 +484,28 @@ void UDeviceResources::CreatePointLightShadowMap()
 		rtvDesc.Texture2DArray.FirstArraySlice = i; // 각 면(슬라이스)을 하나씩 지정
 		rtvDesc.Texture2DArray.ArraySize = 1;
 
-		hr = Device->CreateRenderTargetView(PointLightShadowMapTexture, &rtvDesc, &PointLightShadowMapRTVs[i]);
+		hr = Device->CreateRenderTargetView(PointShadowMapColorTexture, &rtvDesc, &PointLightShadowMapRTVs[i]);
 		if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowMap RTV for slice %d", i); }
 	}
+
+	// 4. 섀도우 패스 전용 DSV 생성
+	// 이 DSV는 RTV와 동일한 해상도를 가지며, Z-Test 전용입니다.
+	// 큐브맵 배열일 필요 없이, 렌더링 시 재사용할 단일 텍스처면 됩니다.
+	D3D11_TEXTURE2D_DESC depthDesc = {};
+	depthDesc.Width = SHADOW_MAP_SIZE;
+	depthDesc.Height = SHADOW_MAP_SIZE;
+	depthDesc.MipLevels = 1;
+	depthDesc.ArraySize = 1; // 1개면 충분
+	depthDesc.Format = DXGI_FORMAT_D32_FLOAT; // 표준 깊이 포맷
+	depthDesc.SampleDesc.Count = 1;
+	depthDesc.Usage = D3D11_USAGE_DEFAULT;
+	depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+
+	hr = Device->CreateTexture2D(&depthDesc, nullptr, &PointShadowMapTexture);
+	if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowPass Depth Texture"); return; }
+
+	hr = Device->CreateDepthStencilView(PointShadowMapTexture, nullptr, &PointShadowMapDSV);
+	if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowPass DSV"); return; }
 
 	UE_LOG("Point Light Shadow Map Resources Created Successfully.");
 }
@@ -497,8 +516,8 @@ void UDeviceResources::ReleasePointLightShadowMap()
 	{
 		SafeRelease(PointLightShadowMapRTVs[i]);
 	}
-	SafeRelease(PointLightShadowMapSRV);
-	SafeRelease(PointLightShadowMapTexture);
+	SafeRelease(PointShadowMapColorSRV);
+	SafeRelease(PointShadowMapColorTexture);
 }
 
 void UDeviceResources::CreateFactories()
@@ -521,6 +540,7 @@ void UDeviceResources::CreateShadowMapResources()
 {
 	CreateDirectionalShadowMapResources();
 	CreateSpotShadowMapResources();
+	CreatePointLightShadowMapResources();
 }
 
 /**

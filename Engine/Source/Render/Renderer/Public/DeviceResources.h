@@ -37,7 +37,7 @@ public:
 	void ReleaseCascadedShadowMap();
 
 	// Point Light Shadow Map Resources
-	void CreatePointLightShadowMap();
+	void CreatePointLightShadowMapResources();
 	void ReleasePointLightShadowMap();
 	
 	// Direct2D/DirectWrite
@@ -136,10 +136,11 @@ private:
 	
 	// Point Light Shadow Map Resource
 	int NUM_POINT_LIGHT = 30; // 임시 변수 , 나중에 structured buffer 최대 개수제한 몇개 걸었는지 확인하고 그 숫자로 대체하면 될듯
-	ID3D11Texture2D* PointLightShadowMapTexture = nullptr;
-	ID3D11ShaderResourceView* PointLightShadowMapSRV = nullptr;
-	// 일단 30개로 설정
+	ID3D11Texture2D* PointShadowMapColorTexture = nullptr;
 	ID3D11RenderTargetView* PointLightShadowMapRTVs[30 * 6] = {}; // 각 면에 쓰기 위한 RTV
+	ID3D11ShaderResourceView* PointShadowMapColorSRV = nullptr;
+	ID3D11Texture2D* PointShadowMapTexture = nullptr;
+	ID3D11DepthStencilView* PointShadowMapDSV = nullptr;
 
 
 	D3D11_VIEWPORT ViewportInfo = {};
