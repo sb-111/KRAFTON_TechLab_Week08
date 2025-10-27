@@ -37,7 +37,11 @@ struct FPointLightInfo
     float Intensity;
     float Range;
     float DistanceFalloffExponent;
-    float2 Padding;
+    
+    // 
+    int ShadowMapIndex;
+    float FarPlane; // 깊이 정규화를 위한 라이트 최대 범위(range)
+    float2 padding;
 };
 
 struct FSpotLightInfo
@@ -132,7 +136,7 @@ StructuredBuffer<FPointLightInfo> PointLightInfos : register(t8);
 StructuredBuffer<FSpotLightInfo> SpotLightInfos : register(t9);
 Texture2D ShadowMapTexture : register(t10);
 Texture2DArray CascadedShadowMapTexture : register(t11);
-
+TextureCubeArray PointLightShadowMaps : register(t12);
 
 
 uint GetDepthSliceIdx(float ViewZ)
@@ -284,7 +288,31 @@ float CalculateVSM(float2 Moments, float CurrentDepth, float Bias)
     float visibility = (z <= m1) ? 1.0f : saturate((pMax - VSM_BleedReduction) / (1.0f - VSM_BleedReduction));
     return visibility;
 }
-
+float CalculatePointLightShadow(FPointLightInfo Info, float3 WorldPos)
+{
+    float3 LightToPixel = WorldPos - Info.Position;
+    float CurrentDepth = length(LightToPixel);
+    // 깊이 값 [0,1]로 정규화 (원근이니까 FarPlane 나눔)
+    CurrentDepth /= Info.FarPlane;
+    // Acne 방지를 위한 바이어스 적용(나중에 변수로 받아오는 작업이 필요할 듯)
+    CurrentDepth -= 0.005f;
+    
+    // 4D 좌표: xyz는 방향, w는 큐브맵 인덱스
+    float4 SampleCoord = float4(LightToPixel, Info.ShadowMapIndex);
+    
+    // SampleCoord의 w를 확인해서 이번에 사용할 특정 큐브맵 선택
+    // 큐브맵의 어떤 면(어떤 좌표? SampleCoord의 xyz 값을 분석)
+    // GPU 하드웨어는 이 3D 방향벡터를 보고 큐브맵의 6개 면 중 어떤 면을 샘플링할지 자동 결정
+    // 해당 면 위의 정확한 2D(u, v) 좌표까지 계산해냄, 하드웨어가 알아서 처리
+    // CurrentDepth가 더 작으면 1.0f 반환
+    float Shadow = PointLightShadowMaps.SampleCmpLevelZero(
+    SamplerPCF, 
+    SampleCoord, 
+    CurrentDepth
+    );
+    
+    return Shadow;
+}
 // 반환: 가시도(1=조명 통과, 0=완전 그림자)
 // Shadow Map 샘플링 함수
 /*float CalculateShadowFactor(float3 WorldPos)
@@ -659,7 +687,11 @@ FIllumination CalculatePointLight(FPointLightInfo Info, float3 WorldNormal, floa
     float Spec = CosTheta < 1e-6 ? 0.0f : ((Ns + 8.0f) / (8.0f * PI)) * pow(CosTheta, Ns); // 0^0 방지를 위해 이렇게 계산함
     Result.Specular = Info.Color * Info.Intensity * Spec * Attenuation;
 #endif
+    float ShadowFactor = 1.0f;
+    ShadowFactor = CalculatePointLightShadow(Info, WorldPos);
     
+    Result.Diffuse *= ShadowFactor;
+    Result.Specular *= ShadowFactor;
     return Result;
 }
 

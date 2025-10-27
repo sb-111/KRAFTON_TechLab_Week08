@@ -25,6 +25,7 @@ void UDeviceResources::Create(HWND InWindowHandle)
 	CreateSceneColorTarget();
 	CreateShadowMapResources();  // TODO: 임시 비활성화
 	CreateCascadedShadowMap();
+	CreatePointLightShadowMap();
 	CreateFactories();
 }
 
@@ -33,6 +34,7 @@ void UDeviceResources::Release()
 	ReleaseFactories();
 	ReleaseCascadedShadowMap();
 	ReleaseShadowMapResources();
+	ReleasePointLightShadowMap();
 	ReleaseSceneColorTarget();
 	ReleaseFrameBuffer();
 	ReleaseNormalBuffer();
@@ -438,6 +440,65 @@ void UDeviceResources::ReleaseCascadedShadowMap()
 	}
 	SafeRelease(CascadedShadowMapSRV);
 	SafeRelease(CascadedShadowMapTexture);
+}
+
+void UDeviceResources::CreatePointLightShadowMap()
+{
+	// 최대 포인트 라이트 개수와 큐브맵 해상도 정의
+	const UINT SHADOW_MAP_SIZE = 1024;     // 해상도는 필요에 따라 조절
+
+	// 1. TextureCubeArray 생성
+	D3D11_TEXTURE2D_DESC texDesc = {};
+	texDesc.Width = SHADOW_MAP_SIZE;
+	texDesc.Height = SHADOW_MAP_SIZE;
+	texDesc.MipLevels = 1;
+	texDesc.ArraySize = 6 * NUM_POINT_LIGHT; // 6개의 면 * 라이트 개수
+	texDesc.Format = DXGI_FORMAT_R32_FLOAT; // 깊이(거리)를 직접 기록할 것이므로 R32_FLOAT 사용
+	texDesc.SampleDesc.Count = 1;
+	texDesc.Usage = D3D11_USAGE_DEFAULT;
+	texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+	texDesc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE; // 큐브맵 플래그
+
+	HRESULT hr = Device->CreateTexture2D(&texDesc, nullptr, &PointLightShadowMapTexture);
+	if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowMap TextureCubeArray"); return; }
+
+	// 2. 전체 배열에 대한 Shader Resource View (SRV) 생성
+	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+	srvDesc.Format = texDesc.Format;
+	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBEARRAY; // 큐브 array
+	srvDesc.TextureCubeArray.MostDetailedMip = 0;
+	srvDesc.TextureCubeArray.MipLevels = 1;
+	srvDesc.TextureCubeArray.First2DArrayFace = 0;
+	srvDesc.TextureCubeArray.NumCubes = NUM_POINT_LIGHT;
+
+	hr = Device->CreateShaderResourceView(PointLightShadowMapTexture, &srvDesc, &PointLightShadowMapSRV);
+	if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowMap SRV"); return; }
+
+	// 3. 각 면에 대한 Render Target View (RTV) 생성
+	for (int i = 0; i < NUM_POINT_LIGHT * 6; ++i)
+	{
+		D3D11_RENDER_TARGET_VIEW_DESC rtvDesc = {};
+		rtvDesc.Format = texDesc.Format;
+		rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+		rtvDesc.Texture2DArray.MipSlice = 0;
+		rtvDesc.Texture2DArray.FirstArraySlice = i; // 각 면(슬라이스)을 하나씩 지정
+		rtvDesc.Texture2DArray.ArraySize = 1;
+
+		hr = Device->CreateRenderTargetView(PointLightShadowMapTexture, &rtvDesc, &PointLightShadowMapRTVs[i]);
+		if (FAILED(hr)) { UE_LOG_ERROR("Failed to create Point Light ShadowMap RTV for slice %d", i); }
+	}
+
+	UE_LOG("Point Light Shadow Map Resources Created Successfully.");
+}
+
+void UDeviceResources::ReleasePointLightShadowMap()
+{
+	for (int i = 0; i < NUM_POINT_LIGHT * 6; ++i)
+	{
+		SafeRelease(PointLightShadowMapRTVs[i]);
+	}
+	SafeRelease(PointLightShadowMapSRV);
+	SafeRelease(PointLightShadowMapTexture);
 }
 
 void UDeviceResources::CreateFactories()

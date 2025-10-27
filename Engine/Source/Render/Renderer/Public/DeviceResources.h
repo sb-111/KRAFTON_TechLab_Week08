@@ -29,6 +29,10 @@ public:
 	// CSM Resources
 	void CreateCascadedShadowMap();
 	void ReleaseCascadedShadowMap();
+
+	// Point Light Shadow Map Resources
+	void CreatePointLightShadowMap();
+	void ReleasePointLightShadowMap();
 	
 	// Direct2D/DirectWrite
 	void CreateFactories();
@@ -110,6 +114,14 @@ private:
 	ID3D11ShaderResourceView* CascadedShadowMapSRV = nullptr;
 	ID3D11DepthStencilView* CascadedShadowMapDSVs[MAX_CASCADES] = { nullptr };
 	
+	// Point Light Shadow Map Resource
+	int NUM_POINT_LIGHT = 30; // 임시 변수 , 나중에 structured buffer 최대 개수제한 몇개 걸었는지 확인하고 그 숫자로 대체하면 될듯
+	ID3D11Texture2D* PointLightShadowMapTexture = nullptr;
+	ID3D11ShaderResourceView* PointLightShadowMapSRV = nullptr;
+	// 일단 30개로 설정
+	ID3D11RenderTargetView* PointLightShadowMapRTVs[30 * 6] = {}; // 각 면에 쓰기 위한 RTV
+
+
 	D3D11_VIEWPORT ViewportInfo = {};
 
 	uint32 Width = 0;
@@ -118,4 +130,5 @@ private:
 	// Direct2D/DirectWrite factories
 	ID2D1Factory* D2DFactory = nullptr;
 	IDWriteFactory* DWriteFactory = nullptr;
+
 };
